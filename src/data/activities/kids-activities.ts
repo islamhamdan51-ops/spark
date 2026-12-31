@@ -43,6 +43,7 @@ export const KIDS_ACTIVITIES: Activity[] = [
       subtitleAr: k.subtitleAr,
       optionsAr: k.optionsAr,
       correctAnswer: k.correctAnswer,
+      explanationAr: k.encouragementAr,
       timeLimit: k.timeLimit,
     }))
   },
@@ -145,6 +146,7 @@ export const KIDS_ACTIVITIES: Activity[] = [
       subtitleAr: k.subtitleAr,
       optionsAr: k.optionsAr,
       correctAnswer: k.correctAnswer,
+      explanationAr: k.encouragementAr,
       timeLimit: k.timeLimit,
     }))
   },
@@ -191,6 +193,7 @@ export const KIDS_ACTIVITIES: Activity[] = [
       subtitleAr: k.subtitleAr,
       optionsAr: k.optionsAr,
       correctAnswer: k.correctAnswer,
+      explanationAr: k.encouragementAr,
       timeLimit: k.timeLimit,
     }))
   },
@@ -291,6 +294,7 @@ export const KIDS_ACTIVITIES: Activity[] = [
       subtitleAr: k.subtitleAr,
       optionsAr: k.optionsAr,
       correctAnswer: k.correctAnswer,
+      explanationAr: k.encouragementAr,
       timeLimit: k.timeLimit,
     }))
   },

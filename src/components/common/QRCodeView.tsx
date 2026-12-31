@@ -1,47 +1,18 @@
 "use client";
-
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 
-interface QRCodeViewProps {
-  text: string;
-  size?: number;
-}
-
-export function QRCodeView({ text, size = 180 }: QRCodeViewProps) {
-  const [dataUrl, setDataUrl] = useState<string>("");
-
+export function QRCodeView({ text, size = 280 }: { text: string; size?: number }) {
+  const [svg, setSvg] = useState("");
   useEffect(() => {
-    QRCode.toDataURL(text, {
-      width: size,
-      margin: 1,
-      color: {
-        dark: "#070A12",
-        light: "#FFFFFF",
-      },
-    })
-      .then((url) => setDataUrl(url))
+    let alive = true;
+    QRCode.toString(text, { type: "svg", margin: 2, errorCorrectionLevel: "M", color: { dark: "#082A4E", light: "#FFFFFF" } })
+      .then((s) => alive && setSvg(s))
       .catch(() => {});
-  }, [text, size]);
-
-  if (!dataUrl) {
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className="bg-white rounded-xl flex items-center justify-center text-spark-950 font-bold text-xs"
-      >
-        جاري إنشاء الكود...
-      </div>
-    );
-  }
-
+    return () => { alive = false; };
+  }, [text]);
   return (
-    <img
-      src={dataUrl}
-      alt="QR Code للانضمام السريع"
-      width={size}
-      height={size}
-      className="rounded-xl shadow-md border-2 border-white"
-    />
+    <div role="img" aria-label="رمز QR للانضمام" style={{ width: size, height: size }}
+      className="max-w-full overflow-hidden rounded-card bg-white [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
   );
 }

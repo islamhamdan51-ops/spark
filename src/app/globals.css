@@ -3,127 +3,51 @@
 @tailwind utilities;
 
 :root {
-  --font-arabic: var(--font-cairo), 'Cairo', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --spark-primary: #1A6DB5;
-  --spark-primary-hover: #155994;
-  --spark-primary-text: #0D5EA6;
-  --spark-bg: #F4F9FD;
-  --spark-surface: #FFFFFF;
-  --spark-card: #FFFFFF;
-  --spark-border: #E2EEF8;
-  --spark-border-hover: #C3E1F7;
-  --spark-text: #17324D;
-  --spark-muted: #4E677A;
-  --spark-flame: #1A6DB5;
-  --spark-amber: #2563EB;
+  --page: 255 255 255;
+  --surface: 255 255 255;
+  --mist: 240 248 254;
+  --line: 211 229 243;
+  --sky: 150 210 247;
+  --sky-deep: 46 139 205;
+  --action: 13 92 164;
+  --action-hover: 9 72 131;
+  --ink: 13 38 64;
+  --muted: 74 99 125;
+  /* The spark itself. Appears only where energy happens: live moments and the energy curve. */
+  --ember: 255 176 32;
+  --night: 8 42 78;
+  --good: 11 122 90;
+  --bad: 190 45 45;
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { @apply min-h-dvh bg-page font-sans text-ink antialiased; }
+  h1, h2, h3, h4 { @apply font-display; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button, a, input, select, textarea { @apply outline-none; }
+  :focus-visible { @apply ring-2 ring-action ring-offset-2; }
+  ::selection { background: rgb(var(--sky) / .45); }
 }
 
-html {
-  direction: rtl;
-  font-family: var(--font-arabic);
-  background-color: #F4F9FD;
-  color: #17324D;
-  scroll-behavior: smooth;
-  -webkit-font-smoothing: antialiased;
+@layer components {
+  .shell { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-[15px] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-45; }
+  .btn-main { @apply btn bg-action text-white hover:bg-action-hover; }
+  .btn-soft { @apply btn bg-mist text-action hover:bg-sky/30; }
+  .btn-line { @apply btn border border-line bg-surface text-ink hover:border-sky-deep; }
+  .field { @apply min-h-11 w-full rounded-xl border border-line bg-surface px-4 text-base text-ink placeholder:text-muted/80 focus:border-action; }
+  .chip { @apply inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-4 text-sm font-medium text-muted transition-colors hover:border-sky-deep hover:text-ink; }
+  .chip-on { @apply border-action bg-action text-white hover:border-action hover:text-white; }
+  .icon-btn { @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-mist hover:text-ink disabled:opacity-30; }
+  .ayah { @apply font-quran font-normal leading-[1.9]; }
 }
 
-body {
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  background-color: #F4F9FD;
-  background-image: 
-    radial-gradient(at 0% 0%, rgba(47, 143, 216, 0.05) 0px, transparent 40%),
-    radial-gradient(at 100% 100%, rgba(201, 236, 255, 0.08) 0px, transparent 40%);
-  background-attachment: fixed;
-  overflow-x: hidden;
-  color: #17324D;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
-/* Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@media print {
+  .no-print { display: none !important; }
+  body { font-size: 12pt; }
 }
-::-webkit-scrollbar-track {
-  background: #F4F9FD;
-}
-::-webkit-scrollbar-thumb {
-  background: #C9ECFF;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #2F8FD8;
-}
-
-/* Light-First Card & Panel Utilities */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid #E2EEF8;
-  box-shadow: 0 2px 12px -2px rgba(23, 50, 77, 0.03);
-}
-
-.glass-card {
-  background: #FFFFFF;
-  border: 1px solid #E2EEF8;
-  box-shadow: 0 1px 4px 0 rgba(23, 50, 77, 0.03);
-  transition: all 0.2s ease;
-}
-
-.glass-card:hover {
-  border-color: #A9DFFF;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 18px -4px rgba(47, 143, 216, 0.08);
-}
-
-/* Clean Blue Text & Buttons */
-.spark-gradient-text {
-  color: #17324D;
-}
-
-.spark-glow-button {
-  background: #1A6DB5;
-  color: #FFFFFF;
-  transition: all 0.2s ease;
-}
-
-.spark-glow-button:hover {
-  background: #155994;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(26, 109, 181, 0.25);
-}
-
-.spark-glow-button:active {
-  transform: translateY(1px) scale(0.98);
-}
-
-/* Presentation Screen Utilities: Airy, Pure White & Light Blue Stage */
-.presentation-stage {
-  background: #FFFFFF;
-  color: #17324D;
-}
-
-/* Accessibility Focus Outline */
-button:focus-visible, a:focus-visible, input:focus-visible {
-  outline: 2px solid #1A6DB5;
-  outline-offset: 2px;
-}
-
-/* Hide Vercel Preview Toolbar from UI */
-vercel-live-feedback,
-#vercel-live-feedback,
-[data-vercel-toolbar],
-.vercel-toolbar,
-div[class*="vercel-toolbar"] {
-  display: none !important;
-  visibility: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-

@@ -66,6 +66,8 @@ export interface ActivityRound {
   optionsEn?: string[];
   correctAnswer?: string | number; // index or value
   timeLimit?: number; // seconds
+  /** Shown to everyone once the round is closed: the "why" behind the answer, with its source. */
+  explanationAr?: string;
   media?: {
     type: "emoji" | "image" | "sound" | "icon";
     content: string; // emoji character, svg, image url
@@ -125,29 +127,17 @@ export interface Player {
   avatar: string;
   joinedAt: number;
   score: number;
-  isHost?: boolean;
   isSimulated?: boolean;
-  teamId?: string;
-  streak?: number;
-  lastAnswerAt?: number;
 }
 
 export interface PlayerAnswer {
   playerId: string;
-  playerNickname: string;
-  roundId: string;
+  /** Which launch of which round this answers. Unique per launch, so stale answers can never leak. */
+  roundSeq: number;
   answer: string | number;
   answeredAt: number;
   isCorrect?: boolean;
-  pointsAwarded?: number;
-}
-
-export interface Team {
-  id: string;
-  nameAr: string;
-  color: string;
-  memberIds: string[];
-  score: number;
+  points: number;
 }
 
 export type RoomStatus =
@@ -155,53 +145,72 @@ export type RoomStatus =
   | "COUNTDOWN"
   | "PLAYING_ROUND"
   | "ROUND_RESULTS"
-  | "LEADERBOARD"
-  | "FINAL_CELEBRATION";
+  | "FACILITATING" // phone-free activity: the facilitator runs it from their own screen
+  | "ACTIVITY_DONE"
+  | "SESSION_DONE";
+
+/** One closed round, as evidence for the report. */
+export interface RoundStat {
+  activitySlug: string;
+  activityTitleAr: string;
+  stageIndex: number;
+  answered: number;
+  expected: number;
+  correct?: number;
+}
 
 export interface RoomState {
   code: string;
-  activityId: string;
-  activitySlug: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  mode: "live" | "local" | "demo";
   status: RoomStatus;
+  activitySlug: string;
+  /** Max rounds to play for the current activity (time budget). */
+  roundsLimit?: number;
   currentRoundIndex: number;
   currentRound?: ActivityRound;
-  roundTimer: number; // remaining seconds
-  roundStartTime?: number;
+  roundSeq: number;
+  /** Server clock. Start of the countdown, round or facilitated activity. */
+  phaseStartedAt: number;
+  roundTimer: number;
   players: Player[];
   answers: PlayerAnswer[];
-  teams: Team[];
-  isTeamMode: boolean;
-  isDemo: boolean;
-  createdAt: number;
-  soundEnabled: boolean;
-  version?: number;
-  lastUpdatedAt?: number;
-  // Session engine extensions
   session?: import("./session").SparkSession;
-  currentSessionStageIndex?: number;
-  sessionPulseHistory?: import("./session").SessionPulseEntry[];
-  timeRescueActive?: boolean;
-  timeRescueMessage?: string;
-  compressedRoundsCount?: number;
-  facilitatorNotes?: string;
+  stageIndex: number;
+  /** True while an activity outside the plan (rescue) is running. */
+  isDetour?: boolean;
+  completedStages: number[];
+  extraActivities: { titleAr: string; slug: string }[];
+  pulses: import("./session").SessionPulseEntry[];
+  stats: RoundStat[];
+  notice?: string;
+  startedAt?: number;
+  endedAt?: number;
+  /** Recently applied operation ids, so a retried request is never applied twice. */
+  recentOps: string[];
+}
+
+/** What a phone is allowed to see: no other players' ids, no answer key while a round is open. */
+export interface ParticipantView {
+  code: string;
+  version: number;
+  status: RoomStatus;
+  activityTitleAr: string;
+  activityType: ActivityType;
+  round?: ActivityRound;
+  roundIndex: number;
+  totalRounds: number;
+  roundSeq: number;
+  phaseStartedAt: number;
+  roundTimer: number;
+  playerCount: number;
+  me: Player | null;
+  myAnswer?: PlayerAnswer;
+  rank?: number;
+  votes?: number[];
+  isScored: boolean;
 }
 
 export * from "./session";
-
-export interface WizardAnswers {
-  playerCount: "2-5" | "6-10" | "11-20" | "21-40" | "40+";
-  audience: AudienceType;
-  ageRange?: "4-6" | "7-9" | "10-12" | "13+" | "18+" | "mixed";
-  durationMinutes: "2" | "5" | "10" | "20" | "30+";
-  energy: EnergyLevel;
-  goal: GoalType;
-  hasPhones: "yes" | "no" | "partial";
-  hasScreen?: "yes" | "no";
-}
-
-export interface RecommendationResult {
-  topActivity: Activity;
-  alternatives: Activity[];
-  reasonAr: string;
-  matchScore: number;
-}

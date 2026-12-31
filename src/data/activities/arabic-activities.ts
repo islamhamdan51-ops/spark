@@ -50,6 +50,7 @@ export const ARABIC_ACTIVITIES: Activity[] = [
       subtitleAr: a.subtitleAr,
       optionsAr: a.optionsAr,
       correctAnswer: a.correctAnswer,
+      explanationAr: a.explanationAr,
       timeLimit: a.timeLimit,
     }))
   },

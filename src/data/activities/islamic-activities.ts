@@ -48,9 +48,11 @@ export const ISLAMIC_ACTIVITIES: Activity[] = [
       id: `quran-r-${idx + 1}`,
       roundNumber: idx + 1,
       promptAr: q.promptAr,
-      subtitleAr: `${q.subtitleAr} (سورة ${q.surah} - آية ${q.ayah})`,
+      // Naming the surah up front would give away "which surah?" questions.
+      subtitleAr: q.type === "surah_identification" ? undefined : `سورة ${q.surah}، الآية ${q.ayah}`,
       optionsAr: q.optionsAr,
       correctAnswer: q.correctAnswer,
+      explanationAr: q.explanationAr,
       timeLimit: q.timeLimit,
     }))
   },
@@ -102,6 +104,7 @@ export const ISLAMIC_ACTIVITIES: Activity[] = [
       subtitleAr: `${v.subtitleAr} (خُلق الـ${v.theme})`,
       optionsAr: v.optionsAr,
       correctAnswer: v.bestChoiceIndex,
+      explanationAr: v.reflectionAr,
       timeLimit: v.timeLimit,
     }))
   },
@@ -499,7 +502,7 @@ export const ISLAMIC_ACTIVITIES: Activity[] = [
       {
         id: "prop-2",
         roundNumber: 2,
-        promptAr: "من هو النبي الذي سخر الله له الريح وألان له الحديد وعلمه منطق الطير والجن؟",
+        promptAr: "من هو النبي الذي سخّر الله له الريح والجن وعلّمه منطق الطير؟",
         optionsAr: ["سليمان عليه السلام", "داود عليه السلام", "يوسف عليه السلام", "يونس عليه السلام"],
         correctAnswer: 0,
         timeLimit: 15,

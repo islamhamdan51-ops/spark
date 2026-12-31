@@ -1,46 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
-import { addPlayerToServerRoom } from "@/lib/server-rooms";
+import { randomUUID } from "crypto";
+import { NextRequest } from "next/server";
+import { addPlayer, toParticipantView } from "@/lib/room-logic";
+import { updateRoom } from "@/lib/server/room-repo";
+import { guard, json, notFound, readBody, validCode } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
 
-const antiCacheHeaders = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-  "Pragma": "no-cache",
-  "Expires": "0",
-};
-
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { code: string } }
-) {
-  const code = params.code?.trim();
-  if (!code) {
-    return NextResponse.json({ success: false, error: "Missing room code" }, { status: 400, headers: antiCacheHeaders });
-  }
-
-  try {
-    const { nickname, avatar } = await request.json();
-    if (!nickname || !nickname.trim()) {
-      return NextResponse.json(
-        { success: false, error: "الرجاء إدخال اسم مستعار" },
-        { status: 400, headers: antiCacheHeaders }
-      );
-    }
-
-    const result = addPlayerToServerRoom(code, nickname, avatar);
-    if (!result.success) {
-      return NextResponse.json(
-        { success: false, error: result.error || "الغرفة غير موجودة أو لم تبدأ بعد" },
-        { status: 404, headers: antiCacheHeaders }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      player: result.player,
-      room: result.room,
-    }, { headers: antiCacheHeaders });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500, headers: antiCacheHeaders });
-  }
+export async function POST(req: NextRequest, { params }: { params: { code: string } }) {
+  return guard(async () => {
+    if (!validCode(params.code)) return notFound();
+    const body = await readBody<{ id?: string; nickname?: string; avatar?: string }>(req);
+    if (!body) return json({ error: "طلب غير صالح." }, 400);
+    // The client may propose an id so that a retried join does not create a twin.
+    const id = typeof body.id === "string" && /^[\w-]{16,64}$/.test(body.id) ? body.id : randomUUID();
+    const res = await updateRoom(params.code, (s) => {
+      const { room, player, error } = addPlayer(s.room, { id, nickname: body.nickname ?? "", avatar: body.avatar ?? "" }, Date.now());
+      return { room, result: { player, error } };
+    });
+    if (!res) return notFound();
+    if (!res.result.player) return json({ error: res.result.error }, 400);
+    return json({ player: res.result.player, view: toParticipantView(res.stored.room, id) });
+  });
 }

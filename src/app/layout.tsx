@@ -1,46 +1,28 @@
 import type { Metadata, Viewport } from "next";
+import { Alexandria, Amiri_Quran, IBM_Plex_Sans_Arabic } from "next/font/google";
 import "./globals.css";
 
-export const viewport: Viewport = {
-  themeColor: "#1A6DB5",
-  width: "device-width",
-  initialScale: 1,
-};
+const display = Alexandria({ subsets: ["arabic", "latin"], weight: ["500", "700", "800"], variable: "--font-display", display: "swap" });
+const body = IBM_Plex_Sans_Arabic({ subsets: ["arabic", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-body", display: "swap" });
+const quran = Amiri_Quran({ subsets: ["arabic"], weight: "400", variable: "--font-quran", display: "swap", preload: false });
+
+const site =
+  process.env.NEXT_PUBLIC_APP_URL || process.env.URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+
+export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
 
 export const metadata: Metadata = {
-  title: "SPARK | شرارة — منصة الأنشطة التفاعلية وتيسير المجموعات",
-  description: "أشعل البداية مع مجموعتك في دقائق. اختر نشاطك، اعرض الشاشة أو الـ QR، وتفاعلوا فوراً بدون تسجيل.",
-  keywords: ["شرارة", "SPARK", "أنشطة جماعية", "كسر الجمود", "تيسير ورش العمل", "أنشطة أطفال", "أنشطة إسلامية", "مسابقات"],
-  icons: {
-    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>",
-  },
-  openGraph: {
-    title: "SPARK | شرارة — منصة الأنشطة التفاعلية الفورية",
-    description: "تختار لك النشاط المناسب وتبدأه مع مجموعتك خلال دقائق بدون تطبيقات أو تسجيل.",
-    type: "website",
-    locale: "ar_AR",
-  },
+  metadataBase: new URL(site),
+  title: { default: "شرارة SPARK: عندك مجموعة؟ عندك شرارة.", template: "%s | شرارة" },
+  description: "صف مجموعتك ووقتك وهدفك، وتبني لك شرارة جلسة كاملة وتقودها معك خطوة بخطوة. بلا تسجيل ولا تحميل.",
+  openGraph: { type: "website", locale: "ar", siteName: "شرارة SPARK" },
 };
 
-import { Cairo } from "next/font/google";
-
-const cairo = Cairo({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  display: "swap",
-  variable: "--font-cairo",
-});
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar" dir="rtl" className={cairo.variable}>
-      <body className={`min-h-screen bg-[#F4F9FD] text-[#17324D] flex flex-col font-arabic selection:bg-[#C9ECFF] selection:text-[#17324D] ${cairo.className}`}>
-        {children}
-      </body>
+    <html lang="ar" dir="rtl" className={`${display.variable} ${body.variable} ${quran.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }

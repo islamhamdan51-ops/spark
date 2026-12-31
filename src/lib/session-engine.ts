@@ -1,506 +1,341 @@
-import { 
-  SparkSession, SessionStage, SessionRhythmStage, 
-  AudienceType, EnergyLevel, GoalType, Activity, RescueIntervention 
-} from "@/types";
-import { ACTIVITIES, getActivityBySlug } from "@/data/activities";
-import { CLOSING_ACTIVITIES } from "@/data/closing-activities";
+// Turns a facilitator's brief into a timed session plan.
+// Constraints (audience, phones) are never traded away for a better score.
 
-export interface SessionBuilderConfig {
-  titleAr?: string;
-  participantCount: number;
+import { Activity, AudienceType, EnergyLevel, SessionRhythmStage, SessionStage, SparkSession } from "@/types";
+import { ACTIVITIES } from "@/data/activities";
+
+export type SessionGoal =
+  | "icebreaker" | "cooperation" | "energizer" | "laughter" | "discussion"
+  | "learning" | "faith" | "arabic" | "creativity" | "reflection";
+
+export interface SessionBrief {
+  participants: number;
+  minutes: number;
+  goal: SessionGoal;
   audience: AudienceType;
-  durationMinutes: number;
-  goal: GoalType | string;
+  /** Energy of the group right now, not the energy wanted. */
   energy: EnergyLevel;
-  hasPhones: boolean;
-  hasScreen?: boolean;
+  phones: boolean;
 }
 
-export function generateSession(config: SessionBuilderConfig): SparkSession {
-  const duration = Math.max(10, config.durationMinutes || 30);
-  const participants = config.participantCount || 20;
-  const audience = config.audience || "adults";
-  const goal = config.goal || "cooperation";
-  const energy = config.energy || "medium";
-  const hasPhones = config.hasPhones ?? true;
-  const hasScreen = config.hasScreen ?? true;
+export const DEFAULT_BRIEF: SessionBrief = {
+  participants: 25, minutes: 30, goal: "icebreaker", audience: "adults", energy: "medium", phones: true,
+};
 
-  // 1. Determine Rhythm Sequence based on duration & audience
-  // Standard rhythm: Icebreaker -> Energy -> Challenge/Learning -> Discussion/Values -> Closing
-  let stagePlan: { stageType: SessionRhythmStage; ratio: number }[];
-  if (duration <= 15) {
-    stagePlan = [
-      { stageType: "ICEBREAKER", ratio: 0.35 },
-      { stageType: "ENERGY", ratio: 0.45 },
-      { stageType: "CLOSING", ratio: 0.20 },
-    ];
-  } else if (duration <= 25) {
-    stagePlan = [
-      { stageType: "ICEBREAKER", ratio: 0.25 },
-      { stageType: "ENERGY", ratio: 0.35 },
-      { stageType: "DISCUSSION", ratio: 0.25 },
-      { stageType: "CLOSING", ratio: 0.15 },
-    ];
-  } else {
-    // 30+ minutes full professional sequence
-    stagePlan = [
-      { stageType: "ICEBREAKER", ratio: 0.17 }, // ~5 min
-      { stageType: "ENERGY", ratio: 0.23 },      // ~7 min
-      { stageType: "TEAMWORK", ratio: 0.27 },    // ~8 min
-      { stageType: "DISCUSSION", ratio: 0.20 },  // ~6 min
-      { stageType: "CLOSING", ratio: 0.13 },     // ~4 min
-    ];
-  }
+export const GOALS: { id: SessionGoal; labelAr: string; titleAr: string }[] = [
+  { id: "icebreaker", labelAr: "يتعارفوا", titleAr: "جلسة تعارف" },
+  { id: "cooperation", labelAr: "يتعاونوا كفريق", titleAr: "جلسة بناء فريق" },
+  { id: "energizer", labelAr: "يستعيدوا طاقتهم", titleAr: "جلسة تنشيط" },
+  { id: "laughter", labelAr: "يضحكوا ويمرحوا", titleAr: "جلسة مرح" },
+  { id: "discussion", labelAr: "يتحاوروا بعمق", titleAr: "جلسة حوار" },
+  { id: "learning", labelAr: "يتعلموا بالتحدي", titleAr: "جلسة معرفة" },
+  { id: "faith", labelAr: "يتدبروا ويزدادوا إيماناً", titleAr: "جلسة قرآن وقيم" },
+  { id: "arabic", labelAr: "يستمتعوا بالعربية", titleAr: "جلسة لغة الضاد" },
+  { id: "creativity", labelAr: "يبدعوا أفكاراً", titleAr: "جلسة إبداع" },
+  { id: "reflection", labelAr: "يتأملوا ويختموا", titleAr: "جلسة تأمل وختام" },
+];
 
-  // 2. Select curated activities for each stage
-  const usedSlugs = new Set<string>();
-  const stages: SessionStage[] = [];
-  let elapsedMinutes = 0;
+export const STAGE_LABELS: Record<SessionRhythmStage, string> = {
+  ICEBREAKER: "كسر الجليد",
+  ENERGY: "رفع الطاقة",
+  TEAMWORK: "عمل جماعي",
+  LEARNING: "تعلّم",
+  DISCUSSION: "حوار",
+  CREATIVE: "إبداع",
+  VALUES: "قيم",
+  REFLECTION: "تأمل",
+  CLOSING: "ختام",
+};
 
-  stagePlan.forEach((plan, idx) => {
-    let stageDuration = Math.max(2, Math.round(duration * plan.ratio));
-    // adjust last stage to match total duration exactly
-    if (idx === stagePlan.length - 1) {
-      stageDuration = Math.max(2, duration - elapsedMinutes);
-    }
-
-    const activity = pickActivityForStage({
-      stageType: plan.stageType,
-      audience,
-      goal,
-      energy,
-      hasPhones,
-      hasScreen,
-      participantCount: participants,
-      usedSlugs,
-    });
-
-    usedSlugs.add(activity.slug);
-
-    const startMin = elapsedMinutes;
-    const endMin = elapsedMinutes + stageDuration;
-    elapsedMinutes = endMin;
-
-    const timeRange = `${formatTime(startMin)}–${formatTime(endMin)}`;
-
-    const { facilitatorTipAr, nowInstructionAr, nextInstructionAr } = getFacilitatorGuidance(
-      plan.stageType,
-      activity,
-      idx + 1,
-      stagePlan.length,
-      participants
-    );
-
-    stages.push({
-      id: `stg-${Date.now()}-${idx + 1}`,
-      order: idx + 1,
-      stageType: plan.stageType,
-      titleAr: activity.titleAr,
-      subtitleAr: activity.taglineAr,
-      timeRange,
-      durationMinutes: stageDuration,
-      originalDurationMinutes: stageDuration,
-      activity,
-      facilitatorTipAr,
-      nowInstructionAr,
-      nextInstructionAr,
-      closingPromptAr: activity.instructions.hostAr?.[activity.instructions.hostAr.length - 1] || "ما أكثر شيء فاجأكم في هذا النشاط؟",
-    });
-  });
-
-  const sessionTitleAr = config.titleAr || getDefaultSessionTitle(goal, audience);
-
-  return {
-    id: `sess-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    titleAr: sessionTitleAr,
-    descriptionAr: `جلسة متكاملة مدتها ${duration} دقيقة مصممة لـ ${participants} شخصاً لتحقيق هدف: ${translateGoal(goal)}.`,
-    audience,
-    participantCount: participants,
-    totalDuration: duration,
-    goal,
-    energy,
-    requiresPhone: hasPhones,
-    requiresScreen: hasScreen,
-    stages,
-    createdAt: Date.now(),
-    currentStageIndex: 0,
+/** Seeded generator: same seed, same plan; new seed, a genuinely different plan. */
+export function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-// Format 0 to "00:00", 5 to "05:00", 12 to "12:00"
-function formatTime(minutes: number): string {
-  const m = Math.floor(minutes);
-  const s = Math.round((minutes - m) * 60);
-  const mStr = m < 10 ? `0${m}` : `${m}`;
-  const sStr = s < 10 ? `0${s}` : `${s}`;
-  return `${mStr}:${sStr}`;
+const CORE: Record<SessionGoal, SessionRhythmStage[]> = {
+  icebreaker: ["ICEBREAKER", "TEAMWORK"],
+  cooperation: ["TEAMWORK", "DISCUSSION"],
+  energizer: ["ENERGY", "TEAMWORK"],
+  laughter: ["ENERGY", "CREATIVE"],
+  discussion: ["DISCUSSION", "VALUES"],
+  learning: ["LEARNING", "DISCUSSION"],
+  faith: ["LEARNING", "VALUES"],
+  arabic: ["LEARNING", "CREATIVE"],
+  creativity: ["CREATIVE", "DISCUSSION"],
+  reflection: ["DISCUSSION", "VALUES"],
+};
+
+const WEIGHT: Record<SessionRhythmStage, number> = {
+  ICEBREAKER: 5, ENERGY: 5, TEAMWORK: 8, LEARNING: 8, DISCUSSION: 7, CREATIVE: 8, VALUES: 7, REFLECTION: 4, CLOSING: 4,
+};
+
+function planStages({ minutes, goal, energy }: SessionBrief): SessionRhythmStage[] {
+  const [core, second] = CORE[goal];
+  let plan: SessionRhythmStage[];
+  if (minutes <= 7) plan = [goal === "reflection" ? "CLOSING" : core];
+  else if (minutes <= 14) plan = [energy === "high" ? "ENERGY" : "ICEBREAKER", core];
+  else if (minutes <= 22) plan = ["ICEBREAKER", core, "CLOSING"];
+  else if (minutes <= 35) plan = ["ICEBREAKER", "ENERGY", core, second, "CLOSING"];
+  else if (minutes <= 50) plan = ["ICEBREAKER", "ENERGY", core, second, "ENERGY", "CLOSING"];
+  else plan = ["ICEBREAKER", "ENERGY", core, second, "ENERGY", core, "DISCUSSION", "CLOSING"];
+  // An energetic group does not need warming up twice; the same beat never plays back to back.
+  if (energy === "high" && plan.length > 4) plan = plan.filter((s, i) => !(s === "ENERGY" && i === 1));
+  return plan.filter((s, i) => s !== plan[i - 1]);
 }
 
-interface PickParams {
-  stageType: SessionRhythmStage;
-  audience: AudienceType;
-  goal: GoalType | string;
-  energy: EnergyLevel;
-  hasPhones: boolean;
-  hasScreen: boolean;
-  participantCount: number;
-  usedSlugs: Set<string>;
-}
-
-function pickActivityForStage(params: PickParams): Activity {
-  const { stageType, audience, goal, energy, hasPhones, usedSlugs } = params;
-
-  // Filter pool
-  let candidates = ACTIVITIES.filter((act) => {
-    if (usedSlugs.has(act.slug)) return false;
-
-    // Audience check
-    if (audience === "kids" && act.audience !== "kids") return false;
-    if (audience === "adults" && act.audience === "kids") return false;
-
-    // Phone check
-    if (!hasPhones && act.requiresPhone) return false;
-
-    return true;
-  });
-
-  if (candidates.length === 0) {
-    candidates = ACTIVITIES.filter((act) => !hasPhones ? !act.requiresPhone : true);
-  }
-
-  // Stage-specific score matching
-  const scored = candidates.map((act) => {
-    let score = 50;
-
-    switch (stageType) {
-      case "ICEBREAKER":
-        if (act.category === "ICEBREAKER" || act.goal === "icebreaker" || act.goal === "silence_breaker") score += 50;
-        if (act.slug === "this-or-that" || act.slug === "two-truths-and-a-lie") score += 30;
-        break;
-
-      case "ENERGY":
-        if (act.category === "ENERGY" || act.energy === "high" || act.requiresMovement) score += 50;
-        if (act.slug === "sixty-sec-challenge" || act.slug === "rapid-fire" || act.slug === "charades") score += 35;
-        break;
-
-      case "TEAMWORK":
-        if (act.category === "TEAM" || act.cooperative || act.type === "TEAM_CHALLENGE") score += 50;
-        if (goal === "cooperation") score += 30;
-        break;
-
-      case "LEARNING":
-        if (act.category === "QUIZ" || act.category === "ISLAMIC" || act.category === "ARABIC" || act.educationContent) score += 50;
-        break;
-
-      case "DISCUSSION":
-        if (act.category === "DISCUSSION" || act.type === "DISCUSSION_STARTER" || act.goal === "discussion") score += 55;
-        break;
-
-      case "VALUES":
-        if (act.category === "VALUES" || act.faithContent || act.slug.includes("values")) score += 60;
-        break;
-
-      case "REFLECTION":
-      case "CLOSING":
-        if (act.category === "REFLECTION" || act.slug.startsWith("closing-") || act.type === "WORD_CLOUD") score += 60;
-        break;
-    }
-
-    if (act.goal === goal) score += 25;
-    if (act.isPlayable) score += 15;
-
-    return { act, score };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.act || CLOSING_ACTIVITIES[0] || ACTIVITIES[0];
-}
-
-function getFacilitatorGuidance(
-  stageType: SessionRhythmStage,
-  activity: Activity,
-  order: number,
-  totalStages: number,
-  participants: number
-) {
-  let facilitatorTipAr = activity.instructions.hostAr?.[0] || "شجع المشاركين وتفاعل بإيجابية مع إجاباتهم.";
-  let nowInstructionAr = "ابدأ النشاط ووجّه الحضور لمتابعة الشاشة.";
-  let nextInstructionAr = `بعد انتهاء هذا النشاط، استعد للمرحلة ${order + 1} من ${totalStages}.`;
-
-  if (participants > 20) {
-    facilitatorTipAr = "هذه المجموعة كبيرة: اجعل التفاعل عبر الهتاف الجماعي أو ثنائيات الطاولة لتوفير الوقت.";
-  }
-
-  switch (stageType) {
+function suits(act: Activity, stage: SessionRhythmStage, goal: SessionGoal): boolean {
+  switch (stage) {
     case "ICEBREAKER":
-      nowInstructionAr = "اطلب من المشاركين الدخول والمشاركة فوراً دون تردد لكسر الهدوء.";
-      nextInstructionAr = "جهّز المجموعة لنشاط يرفع الطاقة ويزيد الحماس.";
-      break;
+      return ["ICEBREAKER", "SOCIAL"].includes(act.category) || ["icebreaker", "silence_breaker"].includes(act.goal);
     case "ENERGY":
-      nowInstructionAr = "ارفع نبرة صوتك وشجع المنافسة الودية والتصفيق في القاعة.";
-      nextInstructionAr = "هدئ القاعة برفق تمهيداً لمحطة العمل الجماعي أو الحوار.";
-      break;
+      return act.energy === "high" && (act.requiresMovement || ["energizer", "laughter", "competition"].includes(act.goal));
     case "TEAMWORK":
-      nowInstructionAr = "قسّم الحضور إلى فرق صغيرة واطلب منهم التنسيق معاً في وقت محدد.";
-      nextInstructionAr = "وجّه التركيز نحو استخلاص أهم الملاحظات والنقاط المشتركة.";
-      break;
+      return act.category === "TEAM" || act.goal === "cooperation";
+    case "LEARNING":
+      if (goal === "faith") return Boolean(act.faithContent || act.category === "ISLAMIC" || act.goal === "faith");
+      if (goal === "arabic") return isArabic(act);
+      return ["QUIZ", "TRIVIA", "GUESSING", "MEMORY"].includes(act.category) || act.goal === "learning" || act.type === "QUICK_QUIZ";
+    case "VALUES":
+      return act.goal === "faith" || ["values-auction", "islamic-values-scenarios"].includes(act.slug);
+    case "CREATIVE":
+      return act.category === "CREATIVE" || act.goal === "creativity";
     case "DISCUSSION":
-      nowInstructionAr = "اطرح السؤال بهدوء، وأعطِ كل شخص فرصة الحديث والاستماع لزميله.";
-      nextInstructionAr = "اجمع انتباه الجميع نحو الشاشة لجولة الختام والتعهد.";
-      break;
+      return act.category === "DISCUSSION" || act.goal === "discussion";
+    case "REFLECTION":
     case "CLOSING":
-      nowInstructionAr = "اطلب من كل شخص كتابة كلمته الختامية أو التزامه العملي.";
-      nextInstructionAr = "أعلن ختام الجلسة بنجاح واشكر الجميع على تفاعلهم الراقي.";
-      break;
-  }
-
-  return { facilitatorTipAr, nowInstructionAr, nextInstructionAr };
-}
-
-function getDefaultSessionTitle(goal: GoalType | string, audience: AudienceType): string {
-  if (audience === "kids") return "ورشة الأبطال الصغار التفاعلية";
-  switch (goal) {
-    case "icebreaker":
-      return "جلسة أول لقاء وكسر الجمود";
-    case "cooperation":
-    case "team":
-      return "جلسة بناء الفريق والتعاون المؤسسي";
-    case "faith":
-      return "جلسة تدبر وقيم إيمانية";
-    case "learning":
-      return "جلسة التحدي والمعرفة التفاعلية";
-    case "discussion":
-      return "جلسة الحوار وصناعة الأفكار";
-    case "energizer":
-      return "جلسة شحذ الطاقة والحماس السريع";
-    default:
-      return "جلسة تفاعلية متكاملة";
+      return act.category === "REFLECTION" || act.goal === "reflection" || ["kids-gratitude-garden", "gratitude-wall"].includes(act.slug);
   }
 }
 
-function translateGoal(goal: GoalType | string): string {
-  const map: Record<string, string> = {
-    icebreaker: "كسر الجمود والتعارف",
-    cooperation: "بناء الفريق والتعاون",
-    faith: "القيم والإيمان والتدبر",
-    learning: "التعلم واكتساب المعرفة",
-    discussion: "فتح الحوار والنقاش",
-    energizer: "رفع الحماس وشحن الطاقة",
-    laughter: "الضحك والمرح المشترك",
-    silence_breaker: "كسر الصمت والانخراط",
-    creativity: "الإبداع والتفكير الحر",
+export function isArabic(act: Activity): boolean {
+  return Boolean(act.languageContent || act.tags?.includes("arabic") || act.category === "ARABIC");
+}
+
+export function allowed(act: Activity, b: Pick<SessionBrief, "audience" | "phones">): boolean {
+  if (!b.phones && act.requiresPhone) return false;
+  if (b.audience === "kids") return act.audience === "kids" || act.audience === "mixed";
+  if (b.audience === "mixed") return act.audience !== "kids" || act.maxAge >= 9;
+  return act.audience !== "kids";
+}
+
+const ENERGY_RANK: Record<EnergyLevel, number> = { calm: 0, medium: 1, high: 2 };
+
+function score(act: Activity, stage: SessionRhythmStage, b: SessionBrief, minutes: number): number {
+  let s = 0;
+  if (suits(act, stage, b.goal)) s += 100;
+  if (act.goal === b.goal) s += 20;
+  if (b.participants < act.minPlayers) s -= 80;
+  if (b.participants > act.maxPlayers) s -= 60;
+  // Phone activities scale down by rounds; phone-free ones need their full time.
+  const over = act.duration - minutes;
+  if (over > 0) s -= act.requiresPhone ? over * 2 : over * 8;
+  if (act.requiresMaterials) s -= 25;
+  if (b.audience === "mixed" && act.audience === "kids") s -= 25;
+  // Unrelated themes should not surprise the room.
+  if (act.goal === "faith" && b.goal !== "faith" && stage !== "VALUES") s -= 40;
+  if (stage === "ICEBREAKER") {
+    const comfortable = b.energy === "calm" ? 1 : 2;
+    s -= Math.abs(ENERGY_RANK[act.energy] - comfortable) * 8;
+  }
+  if (stage === "CLOSING") s -= ENERGY_RANK[act.energy] * 10;
+  return s;
+}
+
+const SECONDS_BETWEEN_ROUNDS = 20;
+
+/** Rounds of an activity that realistically fit, including reading the results aloud. */
+export function roundsThatFit(act: Activity, minutes: number): number {
+  const rounds = act.rounds?.length ?? 0;
+  if (!rounds) return 1;
+  let left = minutes * 60;
+  let n = 0;
+  for (const r of act.rounds!) {
+    left -= (r.timeLimit ?? 20) + SECONDS_BETWEEN_ROUNDS;
+    if (left < 0) break;
+    n++;
+  }
+  return Math.max(1, n);
+}
+
+/** Split `total` whole minutes by weight. Every part gets at least one minute and the sum is exact. */
+export function splitMinutes(total: number, weights: number[]): number[] {
+  if (!weights.length) return [];
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const exact = weights.map((w) => (w / sum) * total);
+  const parts = exact.map((x) => Math.max(1, Math.floor(x)));
+  const byRemainder = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0]);
+  let diff = total - parts.reduce((a, b) => a + b, 0);
+  for (let k = 0; diff > 0; k++, diff--) parts[byRemainder[k % parts.length][1]]++;
+  while (diff < 0) {
+    const i = parts.indexOf(Math.max(...parts));
+    if (parts[i] <= 1) break;
+    parts[i]--;
+    diff++;
+  }
+  return parts;
+}
+
+const TIPS: Record<SessionRhythmStage, string> = {
+  ICEBREAKER: "شارك أنت أولاً. إجابتك العفوية تمنح الجميع إذناً بالمشاركة.",
+  ENERGY: "ارفع صوتك وقصّر الشرح: ابدأ بعد 20 ثانية من التعليمات.",
+  TEAMWORK: "وزّع الأشخاص عشوائياً حتى لا يجلس الأصدقاء معاً.",
+  LEARNING: "بعد كشف الجواب اسأل «لماذا؟» قبل أن تقرأ الشرح.",
+  DISCUSSION: "اترك خمس ثوانٍ من الصمت بعد السؤال. أفضل الإجابات تأتي متأخرة.",
+  CREATIVE: "امنع التقييم أثناء التوليد: كل فكرة تُقبل ثم نختار.",
+  VALUES: "اسأل عن موقف حقيقي مرّ بهم، لا عن رأي عام.",
+  REFLECTION: "اكتفِ بجواب واحد من كل شخص، دون تعليق.",
+  CLOSING: "اختم بفعل واحد محدد يمكن تنفيذه غداً.",
+};
+
+function why(act: Activity, stage: SessionRhythmStage, b: SessionBrief): string {
+  const bits: string[] = [];
+  if (!b.phones) bits.push("لا يحتاج هواتف");
+  if (b.participants > 30 && act.maxPlayers >= b.participants) bits.push(`يستوعب ${b.participants} شخصاً`);
+  else if (b.participants <= 8 && act.minPlayers <= b.participants) bits.push("يناسب مجموعة صغيرة");
+  if (stage === "ICEBREAKER" && b.energy === "calm") bits.push("بداية لطيفة لمجموعة هادئة");
+  if (stage === "ENERGY" && act.requiresMovement) bits.push("يحرّك الأجسام قبل العقول");
+  if (stage === "CLOSING") bits.push("يهدّئ الإيقاع ويثبّت الأثر");
+  return bits.slice(0, 2).join("، ");
+}
+
+export function makeStage(
+  act: Activity, stage: SessionRhythmStage, minutes: number, order: number, brief: SessionBrief
+): SessionStage {
+  return {
+    id: `stage-${order}-${act.slug}`,
+    order,
+    stageType: stage,
+    titleAr: act.titleAr,
+    subtitleAr: act.taglineAr,
+    timeRange: "",
+    durationMinutes: minutes,
+    activity: act,
+    roundsLimit: act.requiresPhone ? roundsThatFit(act, minutes) : undefined,
+    facilitatorTipAr: TIPS[stage],
+    nowInstructionAr: act.instructions.hostAr[0] ?? "",
+    nextInstructionAr: "",
+    whyAr: why(act, stage, brief),
   };
-  return map[goal] || goal;
 }
 
-// ==========================================
-// 08 — TIME RESCUE (اختصر الجلسة)
-// ==========================================
-export function compressSessionForTimeRescue(
-  session: SparkSession,
-  remainingMinutes: number,
-  currentStageIndex: number
-): { updatedSession: SparkSession; messageAr: string; compressedRoundsCount: number } {
-  const remainingStagesCount = session.stages.length - currentStageIndex;
-  const currentStage = session.stages[currentStageIndex];
-
-  // Activity-aware shortening:
-  // If time is very short (e.g. <= 3 minutes)
-  let compressedRoundsCount = 2;
-  let messageAr = "";
-
-  if (remainingMinutes <= 3) {
-    compressedRoundsCount = 2;
-    messageAr = "تم اختصار النشاط إلى جولتين فقط للانتهاء قبل نفاد الوقت المتبقي (3 دقائق)! ⏱️";
-  } else if (remainingMinutes <= 8) {
-    compressedRoundsCount = 3;
-    messageAr = `تم ضغط الجلسة لتناسب الـ ${remainingMinutes} دقائق المتبقية مع تقليص الأسئلة للحفاظ على جودة الختام. ⚡`;
-  } else {
-    compressedRoundsCount = 4;
-    messageAr = `تم تقليص زمن الجولات تلقائياً لتناسب الـ ${remainingMinutes} دقيقة المتبقية. ⏳`;
-  }
-
-  // Update remaining stages duration proportionally
-  const updatedStages = session.stages.map((stage, idx) => {
-    if (idx < currentStageIndex) return stage;
-    const isCurrent = idx === currentStageIndex;
-    const isClosing = idx === session.stages.length - 1;
-
-    let newDuration = Math.max(1, Math.round(remainingMinutes / Math.max(1, remainingStagesCount)));
-    if (isClosing && remainingMinutes > 2) {
-      newDuration = 2; // preserve at least 2 minutes for closing
-    }
-
+/** Recompute order, clock ranges and total after any edit to the plan. */
+export function retime(stages: SessionStage[]): { stages: SessionStage[]; total: number } {
+  let t = 0;
+  const out = stages.map((s, i) => {
+    const from = t;
+    t += s.durationMinutes;
     return {
-      ...stage,
-      durationMinutes: newDuration,
-      isCompressed: true,
+      ...s,
+      order: i + 1,
+      timeRange: `${from}–${t}`,
+      roundsLimit: s.activity.requiresPhone ? roundsThatFit(s.activity, s.durationMinutes) : undefined,
     };
   });
-
-  return {
-    updatedSession: {
-      ...session,
-      stages: updatedStages,
-      totalDuration: Math.max(session.totalDuration, currentStageIndex * 5 + remainingMinutes),
-    },
-    messageAr,
-    compressedRoundsCount,
-  };
+  return { stages: out, total: t };
 }
 
-// ==========================================
-// 09 — SESSION EXPANSION (عندي 10 دقائق إضافية)
-// ==========================================
-export function expandSession(
-  session: SparkSession,
-  currentStageIndex: number,
-  extraMinutes: number = 10
-): { updatedSession: SparkSession; addedStage: SessionStage; messageAr: string } {
-  const usedSlugs = new Set(session.stages.map((s) => s.activity.slug));
+export function rankActivities(
+  brief: SessionBrief, stage: SessionRhythmStage, minutes: number, exclude: Set<string>, random: () => number = () => 0
+): Activity[] {
+  return ACTIVITIES.filter((a) => allowed(a, brief) && !exclude.has(a.slug))
+    .map((act) => ({ act, s: score(act, stage, brief, minutes) + random() * 28 }))
+    .sort((a, b) => b.s - a.s)
+    .map((x) => x.act);
+}
 
-  // Determine what stage type fits best before closing
-  let stageType: SessionRhythmStage = "DISCUSSION";
-  if (session.energy === "high") {
-    stageType = "TEAMWORK";
-  } else if (session.goal === "faith") {
-    stageType = "VALUES";
-  }
+export function stageTypeFor(act: Activity): SessionRhythmStage {
+  const order: SessionRhythmStage[] = ["CLOSING", "TEAMWORK", "ICEBREAKER", "DISCUSSION", "VALUES", "CREATIVE", "ENERGY", "LEARNING"];
+  return order.find((s) => suits(act, s, isArabic(act) ? "arabic" : "learning")) ?? "ENERGY";
+}
 
-  const newActivity = pickActivityForStage({
-    stageType,
-    audience: session.audience,
-    goal: session.goal,
-    energy: session.energy,
-    hasPhones: session.requiresPhone,
-    hasScreen: session.requiresScreen,
-    participantCount: session.participantCount,
-    usedSlugs,
+export function generateSession(input: SessionBrief, seed = 1): SparkSession {
+  const brief = {
+    ...input,
+    participants: Math.min(500, Math.max(2, Math.round(input.participants || 20))),
+    minutes: Math.min(180, Math.max(3, Math.round(input.minutes || 30))),
+  };
+  const random = rng(seed);
+  const types = planStages(brief);
+  const minutes = splitMinutes(brief.minutes, types.map((t) => WEIGHT[t]));
+  const used = new Set<string>();
+  const raw = types.map((type, i) => {
+    const act = rankActivities(brief, type, minutes[i], used, random)[0] ?? ACTIVITIES.find((a) => allowed(a, brief))!;
+    used.add(act.slug);
+    return makeStage(act, type, minutes[i], i + 1, brief);
   });
-
-  const newStage: SessionStage = {
-    id: `stg-exp-${Date.now()}`,
-    order: session.stages.length,
-    stageType,
-    titleAr: newActivity.titleAr,
-    subtitleAr: newActivity.taglineAr,
-    timeRange: `+${extraMinutes} دقائق إضافية`,
-    durationMinutes: extraMinutes - 3,
-    activity: newActivity,
-    facilitatorTipAr: "نشاط إضافي مرن يعمق التفاعل ويستثمر الوقت المتاح بشكل ممتع.",
-    nowInstructionAr: "أعلن للمجموعة أن لديكم متسعاً من الوقت لتحدٍ ممتع إضافي!",
-    nextInstructionAr: "انتقل بعدها مباشرة لجولة الختام.",
-  };
-
-  // Insert before the closing stage
-  const closingIdx = session.stages.length - 1;
-  const newStages = [...session.stages];
-  newStages.splice(closingIdx, 0, newStage);
-
-  // Re-number stages
-  const reorderedStages = newStages.map((s, idx) => ({ ...s, order: idx + 1 }));
-
+  const { stages, total } = retime(raw);
   return {
-    updatedSession: {
-      ...session,
-      stages: reorderedStages,
-      totalDuration: session.totalDuration + extraMinutes,
-    },
-    addedStage: newStage,
-    messageAr: `تمت إضافة نشاط "${newActivity.titleAr}" (+${extraMinutes} دقيقة) بنجاح لاستثمار الوقت الإضافي. 🌟`,
+    id: `s-${seed}`,
+    titleAr: brief.audience === "kids" && brief.goal !== "faith" ? "جلسة الأبطال الصغار" : GOALS.find((g) => g.id === brief.goal)!.titleAr,
+    audience: brief.audience,
+    participantCount: brief.participants,
+    totalDuration: total,
+    goal: brief.goal,
+    energy: brief.energy,
+    requiresPhone: stages.some((s) => s.activity.requiresPhone),
+    requiresScreen: true,
+    stages,
+    createdAt: 0,
   };
 }
 
-// ==========================================
-// 07 — RESCUE MODE (الجلسة تحتاج دفعة)
-// ==========================================
-export function getRescueIntervention(
-  session: SparkSession | null,
-  remainingMinutes: number = 6
-): RescueIntervention {
-  const audience = session?.audience || "adults";
-  const participants = session?.participantCount || 20;
-
-  // Immediate 3-minute high energy, no preparation activity
-  const candidates = [
-    {
-      slug: "sixty-sec-challenge",
-      titleAr: "تحدي الـ 60 ثانية الحركي",
-      taglineAr: "3 دقائق ترفع الأدرينالين وتوقظ القاعة فوراً!",
-      reasonAr: "حركة سريعة وتصفيق جماعي يكسر رتابة الجلسة ويعيد شحن الانتباه.",
-      tipAr: "اطلب من الجميع الوقوف فوراً واشعل الحماس بصوتك وتشجيعك!",
-    },
-    {
-      slug: "rapid-fire",
-      titleAr: "سباق الإجابات الناري (Rapid Fire)",
-      taglineAr: "تحدي بديهة وسرعة يخرج الجميع من الشرود الذهني!",
-      reasonAr: "أسئلة سريعة مدتها 10 ثوانٍ لكل سؤال تخلق منافسة فورية.",
-      tipAr: "ذكّر الحضور بأن السرعة هي مفتاح الفوز في هذه الجولة.",
-    },
-    {
-      slug: "charades",
-      titleAr: "تمثيل سريع بلا كلام (3 دقائق)",
-      taglineAr: "ضحك جماعي وتخمين فوري يذيب أي فتور!",
-      reasonAr: "التمثيل الصامت يغير زاوية التركيز ويخلق طاقة مرح طبيعية بدون شاشات معقدة.",
-      tipAr: "اختر شخصاً مرحاً ليمثل أول مشهد لتشجيع البقية على الضحك والمشاركة.",
-    },
-  ];
-
-  const chosen = candidates[0];
-  const act = getActivityBySlug(chosen.slug) || ACTIVITIES[0];
-
+/**
+ * Time Rescue: make what is left fit the minutes that are left.
+ * The closing is protected; middle stages are dropped before any stage is cut below two minutes.
+ */
+export function fitSessionToTime(
+  session: SparkSession, fromIndex: number, minutes: number
+): { session: SparkSession; messageAr: string } {
+  const done = session.stages.slice(0, fromIndex);
+  let rest = session.stages.slice(fromIndex);
+  if (!rest.length) return { session, messageAr: "لم يبق في الخطة ما نختصره." };
+  const dropped: string[] = [];
+  while (rest.length > 1 && minutes / rest.length < 2) {
+    // Keep the stage that is running (first) and the closing (last).
+    const at = rest.length > 2 ? rest.length - 2 : fromIndex < session.stages.length && rest.length === 2 ? 1 : 0;
+    dropped.push(rest[at].titleAr);
+    rest = rest.filter((_, i) => i !== at);
+  }
+  const parts = splitMinutes(Math.max(minutes, rest.length), rest.map((s) => s.durationMinutes));
+  const { stages, total } = retime([...done, ...rest.map((s, i) => ({ ...s, durationMinutes: parts[i] }))]);
   return {
-    id: `rescue-${Date.now()}`,
-    titleAr: chosen.titleAr,
-    taglineAr: chosen.taglineAr,
-    reasonAr: chosen.reasonAr,
-    durationMinutes: 3,
-    activity: act,
-    facilitatorTipAr: chosen.tipAr,
+    session: { ...session, stages, totalDuration: total },
+    messageAr: dropped.length
+      ? `أعدنا توزيع الخطة على ${minutes} دقيقة، وتجاوزنا: ${dropped.reverse().join("، ")}.`
+      : `أعدنا توزيع الخطة على ${minutes} دقيقة دون حذف أي مرحلة.`,
   };
 }
 
-// ==========================================
-// 05 & 06 — SMART NEXT ACTIVITY
-// ==========================================
-export function getNextSmartActivityRecommendation(
-  currentActivity: Activity,
-  session: SparkSession | null,
-  currentEnergy: EnergyLevel = "medium"
-): {
-  activity: Activity;
-  reasonAr: string;
-  transitionType: "ENERGY_UP" | "DISCUSSION" | "KNOWLEDGE" | "REFLECTION";
-  titleAr: string;
-} {
-  // If current activity was high energy -> recommend discussion or teamwork
-  if (currentActivity.energy === "high" || currentEnergy === "high") {
-    const act = getActivityBySlug("discussion-starter") || CLOSING_ACTIVITIES[0];
-    return {
-      activity: act,
-      titleAr: "تعميق الأثر ونقاش هادئ",
-      reasonAr: "بعد نشاط الحماس العالي، المجموعة الآن في قمة الانفتاح وجاهزة لحوار هادف وتبادل أفكار.",
-      transitionType: "DISCUSSION",
-    };
-  }
-
-  // If current activity was discussion/reflection -> recommend energy up
-  if (currentActivity.category === "DISCUSSION" || currentActivity.category === "REFLECTION") {
-    const act = getActivityBySlug("this-or-that") || ACTIVITIES[0];
-    return {
-      activity: act,
-      titleAr: "شحن طاقة وتصويت سريع",
-      reasonAr: "بعد الحوار الهادئ، ننصح بنشاط تفاعلي سريع يعيد الحيوية والحركة إلى القاعة.",
-      transitionType: "ENERGY_UP",
-    };
-  }
-
-  // Default smart progression
-  const act = getActivityBySlug("team-challenge") || ACTIVITIES[0];
-  return {
-    activity: act,
-    titleAr: "تحدي تعاوني جماعي",
-    reasonAr: "المجموعة الآن منسجمة ومستعدة لتحدٍ مشترك يعزز روح الفريق والعمل الجماعي.",
-    transitionType: "KNOWLEDGE",
+/** Rescue Mode: three quick, different ways to change the state of the room. */
+export function rescueOptions(ctx: {
+  audience: AudienceType; phones: boolean; participants: number; exclude: string[]; seed: number;
+}): { activity: Activity; whyAr: string }[] {
+  const random = rng(ctx.seed);
+  const used = new Set(ctx.exclude);
+  const pick = (test: (a: Activity) => boolean) => {
+    const pool = ACTIVITIES.filter(
+      (a) => allowed(a, ctx) && !used.has(a.slug) && !a.requiresMaterials && a.duration <= 10 && test(a) &&
+        (ctx.participants < 2 || (ctx.participants >= a.minPlayers && ctx.participants <= a.maxPlayers))
+    );
+    const act = pool[Math.floor(random() * pool.length)];
+    if (act) used.add(act.slug);
+    return act;
   };
+  const out: { activity: Activity; whyAr: string }[] = [];
+  const add = (activity: Activity | undefined, whyAr: string) => activity && out.push({ activity, whyAr });
+  add(pick((a) => a.requiresMovement && a.energy === "high"), "حرّكهم: الوقوف وحده يوقظ القاعة.");
+  add(pick((a) => a.goal === "laughter"), "أضحكهم: الضحك المشترك يعيد الانتباه.");
+  if (ctx.phones) add(pick((a) => a.requiresPhone && a.energy === "high"), "تحدّهم: سؤال وثوانٍ معدودة.");
+  while (out.length < 3) {
+    const extra = pick((a) => a.energy !== "calm");
+    if (!extra) break;
+    add(extra, "غيّر الإيقاع بنشاط سريع بلا تحضير.");
+  }
+  return out;
 }

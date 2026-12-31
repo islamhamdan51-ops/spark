@@ -5,6 +5,7 @@ import { ISLAMIC_ACTIVITIES } from "./activities/islamic-activities";
 import { ARABIC_ACTIVITIES } from "./activities/arabic-activities";
 import { KIDS_ACTIVITIES } from "./activities/kids-activities";
 import { CLOSING_ACTIVITIES } from "./closing-activities";
+import { EXTRA_ROUNDS, REPLACED_ROUNDS, RETIRED_SLUGS } from "./enrichment";
 
 const BASE_ACTIVITIES: Activity[] = [
   // ==========================================
@@ -2656,11 +2657,16 @@ const ALL_RAW_ACTIVITIES: Activity[] = [
 
 const seenSlugs = new Set<string>();
 export const ACTIVITIES: Activity[] = ALL_RAW_ACTIVITIES
-  .map((act) => ({
-    ...act,
-    rounds: act.rounds ? act.rounds.map(randomizeRoundOptions) : undefined,
-  }))
+  .map((act) => {
+    const base = REPLACED_ROUNDS[act.slug] ?? act.rounds;
+    const rounds = base && [...base, ...(EXTRA_ROUNDS[act.slug] ?? [])];
+    return {
+      ...act,
+      rounds: rounds?.map((r, i) => randomizeRoundOptions({ ...r, id: `${act.slug}-${i + 1}`, roundNumber: i + 1 })),
+    };
+  })
   .filter((act) => {
+    if (act.slug in RETIRED_SLUGS) return false;
     if (seenSlugs.has(act.slug)) return false;
     seenSlugs.add(act.slug);
     return true;
@@ -2672,6 +2678,7 @@ export function getAllActivities(): Activity[] {
 }
 
 const ACTIVITY_SLUG_ALIASES: Record<string, string> = {
+  ...RETIRED_SLUGS,
   "sixty-sec-challenge": "sixty-second-challenge",
   "discussion-starter": "unexpected-question",
   "team-challenge": "human-knot",
@@ -2683,13 +2690,11 @@ const ACTIVITY_SLUG_ALIASES: Record<string, string> = {
   "arabic-synonyms-challenge": "arabic-linguistic-wit",
   "arabic-proverbs-trivia": "arabic-proverbs",
   "arabic-eloquence-challenge": "word-artisan",
-  "the-unexpected-question": "unexpected-question",
-  "who-knows-the-group": "who-knows-group",
   "two-truths-lie": "two-truths-and-a-lie",
 };
 
 export function getActivityBySlug(slug: string): Activity | undefined {
-  if (!slug) return ACTIVITIES[0];
+  if (!slug) return undefined;
   const normalized = slug.trim().toLowerCase();
   const direct = ACTIVITIES.find((a) => a.slug === normalized || a.id === normalized);
   if (direct) return direct;
@@ -2700,27 +2705,5 @@ export function getActivityBySlug(slug: string): Activity | undefined {
     if (aliased) return aliased;
   }
 
-  // Soft fallback by inclusion
-  const partial = ACTIVITIES.find((a) => a.slug.includes(normalized) || normalized.includes(a.slug));
-  return partial || ACTIVITIES[0];
+  return undefined;
 }
-
-export function getActivitiesByAudience(audience: "adults" | "kids"): Activity[] {
-  if (audience === "kids") {
-    return ACTIVITIES.filter((a) => a.audience === "kids");
-  }
-  return ACTIVITIES.filter((a) => a.audience === "adults" || a.audience === "mixed");
-}
-
-export function getIslamicActivities(): Activity[] {
-  return ACTIVITIES.filter((a) => a.faithContent || a.category === ("ISLAMIC" as any));
-}
-
-export function getArabicActivities(): Activity[] {
-  return ACTIVITIES.filter((a) => a.languageContent || a.tags?.includes("arabic"));
-}
-
-export function getActivitiesByCategory(category: string): Activity[] {
-  return ACTIVITIES.filter((a) => a.category === category);
-}
-

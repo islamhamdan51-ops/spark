@@ -1,89 +1,37 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getServerRoom, saveServerRoom } from "@/lib/server-rooms";
-import { RoomState } from "@/types";
+import { NextRequest } from "next/server";
+import { applyHostOp, HostOp, toParticipantView } from "@/lib/room-logic";
+import { getRoom, updateRoom } from "@/lib/server/room-repo";
+import { guard, json, notFound, readBody, sameKey, validCode } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
+type Ctx = { params: { code: string } };
 
-const antiCacheHeaders = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-  "Pragma": "no-cache",
-  "Expires": "0",
-};
-
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { code: string } }
-) {
-  const code = params.code?.trim();
-  if (!code) {
-    return NextResponse.json({ success: false, error: "Missing room code" }, { status: 400, headers: antiCacheHeaders });
-  }
-
-  const room = getServerRoom(code);
-  if (!room) {
-    return NextResponse.json(
-      { success: false, error: "الغرفة غير موجودة أو لم تبدأ بعد. تأكد من الرمز." },
-      { status: 404, headers: antiCacheHeaders }
-    );
-  }
-
-  return NextResponse.json({ success: true, room }, { headers: antiCacheHeaders });
+export async function GET(req: NextRequest, { params }: Ctx) {
+  return guard(async () => {
+    if (!validCode(params.code)) return notFound();
+    const stored = await getRoom(params.code);
+    if (!stored) return notFound();
+    const q = req.nextUrl.searchParams;
+    if (q.get("v") === String(stored.room.version)) return json({ unchanged: true });
+    return sameKey(req.headers.get("x-spark-host"), stored.hostKey)
+      ? json({ room: stored.room })
+      : json({ view: toParticipantView(stored.room, q.get("p")) });
+  });
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { code: string } }
-) {
-  const code = params.code?.trim();
-  if (!code) {
-    return NextResponse.json({ success: false, error: "Missing room code" }, { status: 400, headers: antiCacheHeaders });
-  }
-
-  try {
-    const body: RoomState = await request.json();
-    if (!body || body.code !== code) {
-      return NextResponse.json({ success: false, error: "Invalid room payload" }, { status: 400, headers: antiCacheHeaders });
-    }
-
-    const currentRoom = getServerRoom(code);
-    if (currentRoom) {
-      // Reject stale out-of-order requests strictly: never downgrade server version!
-      if (
-        body.version !== undefined &&
-        currentRoom.version !== undefined &&
-        body.version < currentRoom.version
-      ) {
-        return NextResponse.json({ success: true, room: currentRoom }, { headers: antiCacheHeaders });
-      }
-
-      const roundChanged = body.currentRoundIndex !== currentRoom.currentRoundIndex;
-
-      // Merge players to preserve all joined participants
-      const playerMap = new Map();
-      (currentRoom.players || []).forEach((p) => playerMap.set(p.id, p));
-      (body.players || []).forEach((p) => {
-        const existing = playerMap.get(p.id);
-        playerMap.set(p.id, existing ? { ...existing, ...p } : p);
-      });
-      body.players = Array.from(playerMap.values());
-
-      // Intelligent answers synchronization:
-      // When host starts countdown, resets, or launches a round, answers for that round must be fresh
-      if (body.status === "COUNTDOWN" || body.status === "LOBBY") {
-        body.answers = body.answers || [];
-      } else if (body.status === "PLAYING_ROUND" && roundChanged) {
-        body.answers = body.answers || [];
-      } else {
-        const answerMap = new Map();
-        (currentRoom.answers || []).forEach((a) => answerMap.set(`${a.playerId}_${a.roundId}`, a));
-        (body.answers || []).forEach((a) => answerMap.set(`${a.playerId}_${a.roundId}`, a));
-        body.answers = Array.from(answerMap.values());
-      }
-    }
-
-    saveServerRoom(body);
-    return NextResponse.json({ success: true, room: body }, { headers: antiCacheHeaders });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500, headers: antiCacheHeaders });
-  }
+/** Host commands only. The server applies the rules; the client never sends state. */
+export async function POST(req: NextRequest, { params }: Ctx) {
+  return guard(async () => {
+    if (!validCode(params.code)) return notFound();
+    const body = await readBody<{ op: HostOp; opId: string }>(req);
+    if (!body?.op?.type || typeof body.opId !== "string" || body.opId.length > 64) return json({ error: "طلب غير صالح." }, 400);
+    const key = req.headers.get("x-spark-host");
+    const res = await updateRoom(params.code, (s) =>
+      sameKey(key, s.hostKey)
+        ? { room: applyHostOp(s.room, body.op, body.opId, Date.now()) ?? s.room, result: true }
+        : { room: s.room, result: false }
+    );
+    if (!res) return notFound();
+    return res.result ? json({ room: res.stored.room }) : json({ error: "هذه الغرفة يديرها ميسّر آخر." }, 403);
+  });
 }

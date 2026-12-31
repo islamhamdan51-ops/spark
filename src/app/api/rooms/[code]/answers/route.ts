@@ -1,43 +1,21 @@
-import { NextRequest, NextResponse } from "next/server";
-import { addAnswerToServerRoom } from "@/lib/server-rooms";
-import { PlayerAnswer } from "@/types";
+import { NextRequest } from "next/server";
+import { addAnswer, toParticipantView } from "@/lib/room-logic";
+import { updateRoom } from "@/lib/server/room-repo";
+import { guard, json, notFound, readBody, validCode } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
 
-const antiCacheHeaders = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-  "Pragma": "no-cache",
-  "Expires": "0",
-};
-
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { code: string } }
-) {
-  const code = params.code?.trim();
-  if (!code) {
-    return NextResponse.json({ success: false, error: "Missing room code" }, { status: 400, headers: antiCacheHeaders });
-  }
-
-  try {
-    const answer: PlayerAnswer = await request.json();
-    if (!answer || !answer.playerId || !answer.roundId) {
-      return NextResponse.json(
-        { success: false, error: "Invalid answer payload" },
-        { status: 400, headers: antiCacheHeaders }
-      );
-    }
-
-    const result = addAnswerToServerRoom(code, answer);
-    if (!result.success) {
-      return NextResponse.json(
-        { success: false, error: "تعذر تسجيل الإجابة، الغرفة غير نشطة" },
-        { status: 404, headers: antiCacheHeaders }
-      );
-    }
-
-    return NextResponse.json({ success: true, room: result.room }, { headers: antiCacheHeaders });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500, headers: antiCacheHeaders });
-  }
+export async function POST(req: NextRequest, { params }: { params: { code: string } }) {
+  return guard(async () => {
+    if (!validCode(params.code)) return notFound();
+    const body = await readBody<{ playerId: string; roundSeq: number; answer: unknown }>(req);
+    if (!body || typeof body.playerId !== "string") return json({ error: "طلب غير صالح." }, 400);
+    const res = await updateRoom(params.code, (s) => {
+      const { room, accepted } = addAnswer(s.room, body, Date.now());
+      return { room, result: accepted };
+    });
+    if (!res) return notFound();
+    const view = toParticipantView(res.stored.room, body.playerId);
+    return res.result ? json({ view }) : json({ view, error: "انتهى وقت هذه الجولة." }, 409);
+  });
 }

@@ -6,6 +6,7 @@ export type SessionRhythmStage =
   | "TEAMWORK"
   | "LEARNING"
   | "DISCUSSION"
+  | "CREATIVE"
   | "VALUES"
   | "REFLECTION"
   | "CLOSING";
@@ -23,8 +24,10 @@ export interface SessionStage {
   nowInstructionAr: string; // "NOW" facilitation step
   nextInstructionAr: string; // "NEXT" facilitation step
   closingPromptAr?: string;
-  isCompressed?: boolean;
-  originalDurationMinutes?: number;
+  /** How many rounds fit the stage time (phone activities only). */
+  roundsLimit?: number;
+  /** Why the engine chose this activity for this group. */
+  whyAr?: string;
 }
 
 export interface SparkSession {
@@ -43,10 +46,7 @@ export interface SparkSession {
   isTemplate?: boolean;
   createdAt: number;
   facilitatorNotes?: string;
-  currentStageIndex?: number;
 }
-
-export type ParticipationLevel = "low" | "medium" | "high";
 
 export interface SessionPulseEntry {
   timestamp: number;
@@ -57,24 +57,22 @@ export interface SessionPulseEntry {
 
 export interface SessionReport {
   id: string;
-  sessionId: string;
   sessionTitleAr: string;
   createdAt: number;
-  plannedDurationMinutes: number;
+  plannedDurationMinutes: number | null;
   actualDurationMinutes: number;
-  participantCount: number;
+  /** null when the session ran without phones: we do not guess attendance. */
+  participantCount: number | null;
+  /** 0-100, or null when nothing was measured. */
+  participationPercent: number | null;
+  accuracyPercent: number | null;
   completedStagesCount: number;
   totalStagesCount: number;
-  completionRatePercent: number;
-  participationSignal: ParticipationLevel;
-  mostEngagingActivityTitleAr: string;
+  topActivity: { titleAr: string; percent: number } | null;
   pulseHistory: SessionPulseEntry[];
+  activities: { titleAr: string; stageType?: SessionRhythmStage; durationMinutes?: number; percent: number | null; done: boolean }[];
+  leaders: { nickname: string; avatar: string; score: number }[];
   facilitatorNotes?: string;
-  completedActivities: {
-    titleAr: string;
-    stageType: SessionRhythmStage;
-    durationMinutes: number;
-  }[];
 }
 
 export type DiscussionLevel = "light" | "medium" | "deep";
@@ -87,16 +85,6 @@ export interface DiscussionEngineItem {
   questionAr: string;
   followUpPromptAr: string; // "ناقشوا..."
   conclusionPromptAr: string; // "اختموا بـ..."
-}
-
-export interface RescueIntervention {
-  id: string;
-  titleAr: string;
-  taglineAr: string;
-  reasonAr: string;
-  durationMinutes: number;
-  activity: Activity;
-  facilitatorTipAr: string;
 }
 
 // Future Organization & Monetization Architecture interfaces

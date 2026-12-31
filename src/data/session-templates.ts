@@ -1,15 +1,14 @@
 import { SparkSession } from "@/types";
-import { getActivityBySlug, ACTIVITIES } from "./activities";
+import { retime } from "@/lib/session-engine";
+import { getActivityBySlug } from "./activities";
 
 function getAct(slug: string) {
   const found = getActivityBySlug(slug);
-  if (!found) {
-    return ACTIVITIES[0];
-  }
+  if (!found) throw new Error(`Unknown activity in template: ${slug}`);
   return found;
 }
 
-export const SESSION_TEMPLATES: SparkSession[] = [
+const TEMPLATES: SparkSession[] = [
   // 1. أول لقاء (First Meeting & Icebreaking)
   {
     id: "tmpl-first-meeting",
@@ -23,7 +22,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-fm-1",
@@ -94,7 +93,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-tb-1",
@@ -174,10 +173,10 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     totalDuration: 20,
     goal: "learning",
     energy: "high",
-    requiresPhone: false,
+    requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-kw-1",
@@ -260,7 +259,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-is-1",
@@ -343,7 +342,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-vo-1",
@@ -426,7 +425,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
     requiresPhone: true,
     requiresScreen: true,
     isTemplate: true,
-    createdAt: Date.now(),
+    createdAt: 0,
     stages: [
       {
         id: "stg-ar-1",
@@ -497,6 +496,7 @@ export const SESSION_TEMPLATES: SparkSession[] = [
   },
 ];
 
-export function getSessionTemplateById(id: string): SparkSession | undefined {
-  return SESSION_TEMPLATES.find((t) => t.id === id);
-}
+export const SESSION_TEMPLATES: SparkSession[] = TEMPLATES.map((t) => {
+  const { stages, total } = retime(t.stages);
+  return { ...t, stages, totalDuration: total, requiresPhone: stages.some((s) => s.activity.requiresPhone) };
+});

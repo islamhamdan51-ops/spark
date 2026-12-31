@@ -101,6 +101,7 @@ export const ADULT_ACTIVITIES: Activity[] = [
       subtitleAr: q.subtitleAr,
       optionsAr: q.optionsAr,
       correctAnswer: q.correctAnswer,
+      explanationAr: q.explanationAr,
       timeLimit: q.timeLimit,
     })),
   },
@@ -217,7 +218,7 @@ export const ADULT_ACTIVITIES: Activity[] = [
         promptAr: "أي من هذه العبارات الثلاث عن عالم الحيوان تعتبر 'كذبة ملفقة'؟",
         subtitleAr: "دقق في الحقائق المدهشة!",
         optionsAr: [
-          "النمل لا ينام إطلاقاً طوال حياته 🐜",
+          "للأخطبوط ثلاثة قلوب لا قلب واحد 🐙",
           "الفراشات تتذوق بأقدامها وليس بلسانها 🦋",
           "النعامة تدفن رأسها في الرمال خوفاً من الخطر 🪶"
         ],
