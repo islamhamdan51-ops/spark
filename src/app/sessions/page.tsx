@@ -14,6 +14,7 @@ import { briefFromQuery, briefToQuery } from "@/lib/brief";
 import { generateSession, GOALS, makeStage, retime, SessionBrief, SessionGoal, STAGE_LABELS, stageTypeFor } from "@/lib/session-engine";
 import { loadReports } from "@/lib/report";
 import { useStart } from "@/lib/use-start";
+import { StartError } from "@/components/session/StartError";
 import { SessionReport, SessionStage, SparkSession } from "@/types";
 
 function Builder() {
@@ -25,7 +26,7 @@ function Builder() {
   const [picking, setPicking] = useState<number | "new" | null>(null);
   const [copied, setCopied] = useState(false);
   const [reports, setReports] = useState<SessionReport[]>([]);
-  const { start, busy, error } = useStart();
+  const { start, busy, error, phonesOff } = useStart();
 
   useEffect(() => setReports(loadReports()), []);
 
@@ -109,7 +110,7 @@ function Builder() {
           <button className="btn-main min-h-14 px-8 text-lg" disabled={busy} onClick={() => start({ session })}><Play className="h-5 w-5 fill-current" /> {busy ? "نفتح الغرفة..." : "ابدأ الجلسة"}</button>
           <button className="btn-line min-h-14" disabled={stages.length >= 20} onClick={() => setPicking("new")}><Plus className="h-4 w-4" /> أضف نشاطاً</button>
         </div>
-        {error && <p role="alert" className="mt-3 font-medium text-bad">{error}</p>}
+        <StartError error={brief.phones ? error : null} phonesOff={phonesOff} onPhoneFree={() => regenerate({ ...brief, phones: false }, seed)} />
       </section>
 
       <section className="mt-20" aria-labelledby="templates">

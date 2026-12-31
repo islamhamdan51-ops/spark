@@ -86,15 +86,21 @@ const g = globalThis as typeof globalThis & {
   netlifyBlobsContext?: string;
 };
 
+export class NoSharedStore extends Error {
+  constructor() {
+    super("No shared room store: set FIREBASE_DATABASE_URL");
+  }
+}
+
 function pickStore(): RoomStore {
-  const firebase = process.env.FIREBASE_DATABASE_URL;
+  // The NEXT_PUBLIC_ name is what SPARK used before v4: keep existing deployments working.
+  const firebase = process.env.FIREBASE_DATABASE_URL || process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
   if (firebase) return firebaseStore(firebase, process.env.FIREBASE_DATABASE_SECRET);
   if (process.env.NETLIFY_BLOBS_CONTEXT || g.netlifyBlobsContext || process.env.NETLIFY) {
     return blobStore({ name: "spark-rooms", consistency: "strong" });
   }
-  if (process.env.VERCEL) {
-    console.warn("[spark rooms] No shared store: set FIREBASE_DATABASE_URL, or phones may not find their room.");
-  }
+  // Vercel spreads requests over instances with separate memory: a room would vanish mid-session.
+  if (process.env.VERCEL) throw new NoSharedStore();
   return memoryStore((g.__sparkRooms ??= new Map()));
 }
 

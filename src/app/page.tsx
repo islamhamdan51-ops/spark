@@ -11,6 +11,7 @@ import { RescueDialog } from "@/components/session/RescueDialog";
 import { briefToQuery, parseBrief } from "@/lib/brief";
 import { DEFAULT_BRIEF, generateSession, GOALS, SessionBrief, STAGE_LABELS } from "@/lib/session-engine";
 import { useStart } from "@/lib/use-start";
+import { StartError } from "@/components/session/StartError";
 
 const EXAMPLES = [
   "25 متطوعاً، 15 دقيقة، أريد أن يتعارفوا بدون هواتف",
@@ -31,7 +32,7 @@ export default function HomePage() {
   const [seed, setSeed] = useState(1);
   const [tuning, setTuning] = useState(false);
   const [rescue, setRescue] = useState(false);
-  const { start, busy, error } = useStart();
+  const { start, busy, error, phonesOff } = useStart();
   const session = useMemo(() => generateSession(brief, seed), [brief, seed]);
 
   const write = (value: string) => {
@@ -104,7 +105,7 @@ export default function HomePage() {
           <Link href={`/sessions?${briefToQuery(brief, seed)}`} className="btn-line min-h-14 px-6">عدّل المراحل</Link>
           <Link href="/demo" className="btn min-h-14 px-4 text-action hover:underline">شاهدها مع مجموعة افتراضية</Link>
         </div>
-        {error && <p role="alert" className="mt-3 font-medium text-bad">{error}</p>}
+        <StartError error={brief.phones ? error : null} phonesOff={phonesOff} onPhoneFree={() => setBrief({ ...brief, phones: false })} />
       </section>
 
       <section className="mt-14 flex flex-col items-start justify-between gap-5 rounded-[28px] bg-night p-7 text-white sm:flex-row sm:items-center sm:p-9">

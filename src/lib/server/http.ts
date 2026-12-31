@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 
+import { NoSharedStore } from "./room-repo";
+
 export const MAX_BODY = 400_000;
 
 export function json(body: object, status = 200) {
@@ -29,6 +31,7 @@ export async function guard(run: () => Promise<NextResponse>): Promise<NextRespo
     return await run();
   } catch (err) {
     console.error("[spark rooms]", err);
+    if (err instanceof NoSharedStore) return json({ error: "الجلسات بالهواتف غير مفعّلة على هذا الموقع بعد." }, 501);
     return json({ error: "تعذر الوصول إلى الغرفة الآن. حاول مرة أخرى." }, 503);
   }
 }

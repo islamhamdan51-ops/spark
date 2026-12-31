@@ -13,7 +13,7 @@ let offset = 0;
 let bestRtt = Infinity;
 export const serverNow = () => Date.now() + offset;
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
@@ -112,7 +112,7 @@ export async function joinRoom(code: string, nickname: string, avatar: string): 
       store.set(key, player.id);
       return player;
     } catch (e) {
-      if (e instanceof HttpError && e.status < 500) throw e;
+      if (e instanceof HttpError && (e.status < 500 || e.status === 501)) throw e;
       last = e;
       await new Promise((r) => setTimeout(r, 500 * (i + 1)));
     }

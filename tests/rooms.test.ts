@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BlobsServer } from "@netlify/blobs/server";
 import { addAnswer, addPlayer, applyHostOp, HostOp, newRoom, toParticipantView } from "@/lib/room-logic";
-import { blobStore, createRoom, firebaseStore, getRoom, memoryStore, RoomStore, updateRoom } from "@/lib/server/room-repo";
+import { blobStore, createRoom, firebaseStore, getRoom, memoryStore, NoSharedStore, RoomStore, updateRoom } from "@/lib/server/room-repo";
 import { generateSession } from "@/lib/session-engine";
 import { readRound } from "@/lib/insight";
 import { buildReport } from "@/lib/report";
@@ -125,4 +125,15 @@ for (const [name, make] of Object.entries(stores)) test(`${name}: 20 simultaneou
   assert.equal(got.players.length, 20);
   assert.equal(got.answers.length, 20);
   assert.equal(await getRoom("000001", s), null);
+});
+
+test("a host without shared storage refuses to open a room instead of losing it later", async () => {
+  const keep = { ...process.env };
+  for (const k of ["FIREBASE_DATABASE_URL", "NEXT_PUBLIC_FIREBASE_DATABASE_URL", "NETLIFY", "NETLIFY_BLOBS_CONTEXT"]) delete process.env[k];
+  process.env.VERCEL = "1";
+  try {
+    await assert.rejects(createRoom((code) => newRoom({ code, now: Date.now(), slug: "quick-quiz" }), "k"), NoSharedStore);
+  } finally {
+    process.env = keep;
+  }
 });

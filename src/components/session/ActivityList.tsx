@@ -4,12 +4,13 @@ import { Play } from "lucide-react";
 import { Activity } from "@/types";
 import { minutesAr, RichText } from "@/components/ui/Text";
 import { useStart } from "@/lib/use-start";
+import { StartError } from "@/components/session/StartError";
 
 export function ActivityList({ items }: { items: Activity[] }) {
-  const { start, busy, error } = useStart();
+  const { start, busy, error, phonesOff } = useStart();
   return (
     <>
-      {error && <p role="alert" className="mb-4 font-medium text-bad">{error}</p>}
+      <StartError error={error} phonesOff={phonesOff} />
       <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {items.map((a) => (
           <li key={a.slug} className="flex flex-col rounded-card border border-line p-5 transition-colors hover:border-sky-deep">
